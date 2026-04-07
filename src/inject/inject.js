@@ -60,6 +60,7 @@ browser.runtime.sendMessage({}, function (o) {
 
       state.videoController = function (videoElem) {
         this.video = videoElem
+        this.video.dataset.ysc = 'controlled'
         if (!state.settings.rememberSpeed) {
           setStateSpeed(100)
         }
@@ -178,7 +179,7 @@ browser.runtime.sendMessage({}, function (o) {
 
       function handleMouseIn() {
         var box = document.getElementById('PlayBackRatePanel')
-        if (state.settings.displayOption == 'FadeInFadeOut') {
+        if (box && state.settings.displayOption == 'FadeInFadeOut') {
           box.style.display = 'inline'
         }
       }
@@ -186,6 +187,7 @@ browser.runtime.sendMessage({}, function (o) {
       function handleMouseOut() {
         var box = document.getElementById('PlayBackRatePanel')
         if (
+          box &&
           state.settings.displayOption == 'FadeInFadeOut' &&
           box.className != 'PlayBackRatePanelFullScreen'
         ) {
@@ -228,13 +230,15 @@ browser.runtime.sendMessage({}, function (o) {
         }
 
         var box = document.getElementById('PlayBackRatePanel')
-        var savedStyleDisplay = box.style.display
-        if (savedStyleDisplay === 'none') {
-          box.style.display = 'inline'
+        if (box) {
+          var savedStyleDisplay = box.style.display
+          if (savedStyleDisplay === 'none') {
+            box.style.display = 'inline'
 
-          setTimeout(function () {
-            box.style.display = savedStyleDisplay
-          }, 300)
+            setTimeout(function () {
+              box.style.display = savedStyleDisplay
+            }, 300)
+          }
         }
       }
 
@@ -253,10 +257,23 @@ browser.runtime.sendMessage({}, function (o) {
         }
       }
 
-      function handleDOMInserted(e) {
-        var domInserted = e.target || null
-        if (domInserted && domInserted.nodeName === 'VIDEO') {
-          new state.videoController(domInserted)
+      function initVideoIfNeeded(videoElem) {
+        if (!videoElem.dataset.ysc) {
+          new state.videoController(videoElem)
+        }
+      }
+
+      function reinitialize() {
+        var panel = document.getElementById('PlayBackRatePanel')
+        if (!panel || !document.body.contains(panel)) {
+          var allVideos = document.getElementsByTagName('video')
+          for (var v of allVideos) {
+            delete v.dataset.ysc
+          }
+        }
+        var videoElements = document.getElementsByTagName('video')
+        for (var videoElement of videoElements) {
+          initVideoIfNeeded(videoElement)
         }
       }
 
@@ -282,6 +299,7 @@ browser.runtime.sendMessage({}, function (o) {
 
       function onFullscreen() {
         var box = document.getElementById('PlayBackRatePanel')
+        if (!box) return
         if (document.fullscreenElement !== null) {
           box.className = 'PlayBackRatePanelFullScreen'
         } else {
@@ -294,14 +312,32 @@ browser.runtime.sendMessage({}, function (o) {
       }
 
       document.addEventListener('keydown', handleKeyDown, true)
-      document.addEventListener('DOMNodeInserted', handleDOMInserted)
+      var observer = new MutationObserver(function (mutations) {
+        for (var mutation of mutations) {
+          for (var node of mutation.addedNodes) {
+            if (node.nodeName === 'VIDEO') {
+              initVideoIfNeeded(node)
+            }
+            if (node.querySelectorAll) {
+              var videos = node.querySelectorAll('video')
+              for (var video of videos) {
+                initVideoIfNeeded(video)
+              }
+            }
+          }
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+
+      document.addEventListener('yt-navigate-finish', reinitialize)
+
       document.addEventListener('webkitfullscreenchange', onFullscreen, false)
       document.addEventListener('mozfullscreenchange', onFullscreen, false)
       document.addEventListener('fullscreenchange', onFullscreen, false)
 
       var videoElements = document.getElementsByTagName('video')
-      for (let videoElement of videoElements) {
-        new state.videoController(videoElement)
+      for (var videoElement of videoElements) {
+        initVideoIfNeeded(videoElement)
       }
     }
   }

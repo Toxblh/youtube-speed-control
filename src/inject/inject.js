@@ -23,8 +23,6 @@ browser.runtime.sendMessage({}, function (o) {
     },
   }
 
-  var refInterval
-
   browser.storage.sync.get(state.settings).then(function (storage) {
     state.settings.speed = Number(storage.speed) * 100
     state.settings.speedStep = Number(storage.speedStep) * 100
@@ -35,8 +33,26 @@ browser.runtime.sendMessage({}, function (o) {
     state.settings.allowMouseWheel = Boolean(storage.allowMouseWheel)
     state.settings.mouseInvert = Boolean(storage.mouseInvert)
     state.settings.rememberSpeed = Boolean(storage.rememberSpeed)
-    refInterval = setInterval(refreshFn, 16)
+    state.keys = {
+      faster: keySet(state.settings.fasterKeyCode),
+      slower: keySet(state.settings.slowerKeyCode),
+      reset: keySet(state.settings.resetKeyCode),
+    }
+    if (document.readyState === 'complete') {
+      refreshFn()
+    } else {
+      window.addEventListener('load', refreshFn, { once: true })
+    }
   })
+
+  // '107,187,61' -> { 107: true, 187: true, 61: true }: a key press is one lookup.
+  function keySet(codes) {
+    var set = {}
+    String(codes).split(',').forEach(function (code) {
+      if (code) set[code.trim()] = true
+    })
+    return set
+  }
 
   function getStateSpeed() {
     return isNaN(Number(state.settings.speed)) ? 100 : Number(state.settings.speed)
@@ -56,10 +72,9 @@ browser.runtime.sendMessage({}, function (o) {
 
   function refreshFn() {
     if (document.readyState === 'complete') {
-      clearInterval(refInterval)
-
       state.videoController = function (videoElem) {
         this.video = videoElem
+        videoElem._ysc = this
         if (!state.settings.rememberSpeed) {
           setStateSpeed(100)
         }
@@ -140,10 +155,14 @@ browser.runtime.sendMessage({}, function (o) {
         box.appendChild(btnDecreaseSpeed)
         docFragment.appendChild(box)
 
-        this.video.parentElement.parentElement.insertBefore(docFragment, this.video.parentElement)
-
-        this.video.parentElement.parentElement.addEventListener('mouseover', handleMouseIn)
-        this.video.parentElement.parentElement.addEventListener('mouseout', handleMouseOut)
+        var parent = this.video.parentElement
+        var container = parent && parent.parentElement
+        if (container) {
+          container.insertBefore(docFragment, parent)
+          container.addEventListener('mouseover', handleMouseIn)
+          container.addEventListener('mouseout', handleMouseOut)
+        }
+        this.panel = box
 
         var currentSpeed =  getStateSpeed() / 100
 
@@ -178,7 +197,7 @@ browser.runtime.sendMessage({}, function (o) {
 
       function handleMouseIn() {
         var box = document.getElementById('PlayBackRatePanel')
-        if (state.settings.displayOption == 'FadeInFadeOut') {
+        if (box && state.settings.displayOption == 'FadeInFadeOut') {
           box.style.display = 'inline'
         }
       }
@@ -186,6 +205,7 @@ browser.runtime.sendMessage({}, function (o) {
       function handleMouseOut() {
         var box = document.getElementById('PlayBackRatePanel')
         if (
+          box &&
           state.settings.displayOption == 'FadeInFadeOut' &&
           box.className != 'PlayBackRatePanelFullScreen'
         ) {
@@ -202,32 +222,38 @@ browser.runtime.sendMessage({}, function (o) {
        * @param {RATE_ACTIONS} action
        */
       function changeRate(action) {
+        var newSpeed
+
+        if (action === RATE_ACTIONS.FASTER) {
+          newSpeed = Math.min(getStateSpeed() + getStateStepSpeed(), 1600)
+        }
+        if (action === RATE_ACTIONS.SLOWER) {
+          newSpeed = Math.max(getStateSpeed() - getStateStepSpeed(), 0)
+        }
+        if (action === RATE_ACTIONS.RESET) {
+          if (getStateSpeed() === 100) {
+            // Nothing to go back to yet: reset at 1x the first time.
+            if (state.resetedSpeed === undefined) return
+            newSpeed = state.resetedSpeed
+          } else {
+            state.resetedSpeed = getStateSpeed()
+            newSpeed = 100
+          }
+        }
+
+        // Kept at once, so quick presses add up even before a video reports its new rate.
+        setStateSpeed(newSpeed)
+
         var videoElems = document.getElementsByTagName('video')
 
         for (let videoElem of videoElems) {
           if (!videoElem.classList.contains('vc-cancelled')) {
-            var newSpeed
-
-            if (action === RATE_ACTIONS.FASTER) {
-              newSpeed = Math.min(getStateSpeed() + getStateStepSpeed(), 1600)
-            }
-            if (action === RATE_ACTIONS.SLOWER) {
-              newSpeed = Math.max(getStateSpeed() - getStateStepSpeed(), 0)
-            }
-            if (action === RATE_ACTIONS.RESET) {
-              if (getStateSpeed() === 100) {
-                newSpeed = state.resetedSpeed
-              } else {
-                state.resetedSpeed = getStateSpeed()
-                newSpeed = 100
-              }
-            }
-
             changeVideoSpeed(videoElem, newSpeed)
           }
         }
 
         var box = document.getElementById('PlayBackRatePanel')
+        if (!box) return
         var savedStyleDisplay = box.style.display
         if (savedStyleDisplay === 'none') {
           box.style.display = 'inline'
@@ -253,35 +279,54 @@ browser.runtime.sendMessage({}, function (o) {
         }
       }
 
-      function handleDOMInserted(e) {
-        var domInserted = e.target || null
-        if (domInserted && domInserted.nodeName === 'VIDEO') {
-          new state.videoController(domInserted)
+      // A video's loadstart and play do not bubble, but the document hears them in the capture phase: a video
+      // gets its controls when it starts, whenever it was added (YouTube navigates without page loads), and one
+      // whose panel YouTube took away gets a new one.
+      function handleMediaStart(e) {
+        var video = e.target
+        if (video.nodeName !== 'VIDEO') return
+        if (!video._ysc) {
+          new state.videoController(video)
+        } else if (!video._ysc.panel.isConnected) {
+          video._ysc.initializeControls()
         }
       }
 
       function handleKeyDown(e) {
-        var keyPressed = e.which
+        // Ctrl/Cmd/Alt with + or - is the browser's zoom and other shortcuts: not ours.
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        var active = document.activeElement
         if (
-          document.activeElement.nodeName === 'INPUT' &&
-          document.activeElement.getAttribute('type') === 'text'
+          active &&
+          (active.isContentEditable ||
+            active.nodeName === 'INPUT' ||
+            active.nodeName === 'TEXTAREA' ||
+            active.nodeName === 'SELECT')
         ) {
-          return false
+          return
         }
 
-        if (state.settings.fasterKeyCode.match(new RegExp('(?:^|,)' + keyPressed + '(?:,|$)'))) {
-          changeRate(RATE_ACTIONS.FASTER)
-        } else if (state.settings.slowerKeyCode.match(new RegExp('(?:^|,)' + keyPressed + '(?:,|$)'))) {
-          changeRate(RATE_ACTIONS.SLOWER)
-        } else if (state.settings.resetKeyCode.match(new RegExp('(?:^|,)' + keyPressed + '(?:,|$)'))) {
-          changeRate(RATE_ACTIONS.RESET)
+        var keyPressed = e.which
+        var action
+        if (state.keys.faster[keyPressed]) {
+          action = RATE_ACTIONS.FASTER
+        } else if (state.keys.slower[keyPressed]) {
+          action = RATE_ACTIONS.SLOWER
+        } else if (state.keys.reset[keyPressed]) {
+          action = RATE_ACTIONS.RESET
+        } else {
+          return
         }
 
-        return false
+        changeRate(action)
+        // The page would act on the key too (YouTube's + and - resize the captions).
+        e.preventDefault()
+        e.stopPropagation()
       }
 
       function onFullscreen() {
         var box = document.getElementById('PlayBackRatePanel')
+        if (!box) return
         if (document.fullscreenElement !== null) {
           box.className = 'PlayBackRatePanelFullScreen'
         } else {
@@ -294,14 +339,15 @@ browser.runtime.sendMessage({}, function (o) {
       }
 
       document.addEventListener('keydown', handleKeyDown, true)
-      document.addEventListener('DOMNodeInserted', handleDOMInserted)
+      document.addEventListener('loadstart', handleMediaStart, true)
+      document.addEventListener('play', handleMediaStart, true)
       document.addEventListener('webkitfullscreenchange', onFullscreen, false)
       document.addEventListener('mozfullscreenchange', onFullscreen, false)
       document.addEventListener('fullscreenchange', onFullscreen, false)
 
       var videoElements = document.getElementsByTagName('video')
       for (let videoElement of videoElements) {
-        new state.videoController(videoElement)
+        if (!videoElement._ysc) new state.videoController(videoElement)
       }
     }
   }

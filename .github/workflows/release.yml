@@ -1,0 +1,48 @@
+# A v* tag (v1.2.0) sends that version to addons.mozilla.org and attaches the package to the tag's GitHub release.
+# Needs the repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET (addons.mozilla.org → Tools → Manage API Keys).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  firefox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The manifest has the tag's version
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(node -p "require('./manifest.json').version")"
+          [ "$want" = "$have" ] || { echo "::error::tag $GITHUB_REF_NAME, manifest.json $have"; exit 1; }
+
+      - name: Lint and package
+        run: |
+          npx --yes web-ext@10.8.0 lint --source-dir . --warnings-as-errors
+          npx --yes web-ext@10.8.0 build --source-dir . --artifacts-dir dist \
+            --filename "youtube-speed-control-${GITHUB_REF_NAME}.zip" --ignore-files "dist/**"
+
+      # Listed: a new version on the add-on's AMO page; the review there may take a while, Firefox then updates by itself.
+      - name: Send to addons.mozilla.org
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          npx --yes web-ext@10.8.0 sign --source-dir . --artifacts-dir dist/signed --channel listed \
+            --approval-timeout 0 --ignore-files "dist/**"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber

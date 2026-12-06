@@ -92,7 +92,8 @@ h4 {
 }
 
 .content textarea,
-.content select {
+.content select,
+.content .key {
   height: 30px;
   line-height: 15px;
   width: 100%;

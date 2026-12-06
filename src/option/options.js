@@ -7,6 +7,27 @@ var defaultStorage = {
   allowMouseWheel: true,
   mouseInvert: false,
   rememberSpeed: false,
+  channelSpeed: true,
+  pitchFollowsSlow: true,
+  slowerKeyName: '',
+  fasterKeyName: '',
+  resetKeyName: '',
+}
+
+var KEYS = ['slower', 'faster', 'reset']
+var keyNames = {} // keyCode -> name, from keycodedict.json, for keys saved before names were kept
+
+// A key field takes the next key pressed: its code is what the page matches, its name what the field shows. Tab still
+// moves on.
+function keyCaptureHandler(event) {
+  if (event.key === 'Tab') return
+  event.preventDefault()
+  if (!event.keyCode) {
+    event.target.value = 'This key cannot be used, try another'
+    return
+  }
+  event.target.dataset.code = String(event.keyCode)
+  event.target.value = event.code.indexOf('Numpad') === 0 ? 'numpad ' + event.key : event.key === ' ' ? 'Space' : event.key
 }
 
 function keyPressHandler(event) {
@@ -20,12 +41,11 @@ function keyPressHandler(event) {
 function onSave() {
   var displayValue
   var speedStep = document.getElementById('speedStep').value
-  var slowerKeyInput = document.getElementById('slowerKeyInput').value
-  var fasterKeyInput = document.getElementById('fasterKeyInput').value
-  var resetKeyInput = document.getElementById('resetKeyInput').value
   var allowMouseWheel = document.getElementById('allowMouseWheel').checked
   var mouseInvert = document.getElementById('mouseInvert').checked
   var rememberSpeed = document.getElementById('rememberSpeed').checked
+  var channelSpeed = document.getElementById('channelSpeed').checked
+  var pitchFollowsSlow = document.getElementById('pitchFollowsSlow').checked
   var displayOption = document.getElementsByName('displayOption')
 
   for (var i = 0, length = displayOption.length; i < length; i++) {
@@ -37,17 +57,25 @@ function onSave() {
 
   speedStep = isNaN(speedStep) ? defaultStorage.speedStep : Number(speedStep)
 
+  var settings = {
+    speedStep: speedStep,
+    displayOption: displayValue,
+    mouseInvert: mouseInvert,
+    allowMouseWheel: allowMouseWheel,
+    rememberSpeed: rememberSpeed,
+    channelSpeed: channelSpeed,
+    pitchFollowsSlow: pitchFollowsSlow,
+  }
+  KEYS.forEach(function (k) {
+    var input = document.getElementById(k + 'KeyInput')
+    if (input.dataset.code) {
+      settings[k + 'KeyCode'] = input.dataset.code
+      settings[k + 'KeyName'] = input.value
+    }
+  })
+
   browser.storage.sync
-    .set({
-      speedStep: speedStep,
-      slowerKeyCode: slowerKeyInput,
-      fasterKeyCode: fasterKeyInput,
-      resetKeyCode: resetKeyInput,
-      displayOption: displayValue,
-      mouseInvert: mouseInvert,
-      allowMouseWheel: allowMouseWheel,
-      rememberSpeed: rememberSpeed,
-    })
+    .set(settings)
     .then(function () {
       var statusElem = document.getElementById('status')
       statusElem.textContent = 'Options saved'
@@ -60,13 +88,18 @@ function onSave() {
 function loadFromStorage() {
   browser.storage.sync.get(defaultStorage).then(function (store) {
     document.getElementById('speedStep').value = store.speedStep.toFixed(2)
-    document.getElementById('slowerKeyInput').value = store.slowerKeyCode
-    document.getElementById('fasterKeyInput').value = store.fasterKeyCode
-    document.getElementById('resetKeyInput').value = store.resetKeyCode
+    KEYS.forEach(function (k) {
+      var input = document.getElementById(k + 'KeyInput')
+      var code = store[k + 'KeyCode']
+      input.dataset.code = code
+      input.value = store[k + 'KeyName'] || keyNames[code] || code
+    })
     document.getElementById(store.displayOption).checked = true
     document.getElementById('allowMouseWheel').checked = store.allowMouseWheel
     document.getElementById('mouseInvert').checked = store.mouseInvert
     document.getElementById('rememberSpeed').checked = store.rememberSpeed
+    document.getElementById('channelSpeed').checked = store.channelSpeed
+    document.getElementById('pitchFollowsSlow').checked = store.pitchFollowsSlow
   })
 }
 
@@ -87,30 +120,23 @@ function handleDOMContentLoaded() {
   document.getElementById('restore').addEventListener('click', resetStorage)
   document.getElementById('speedStep').addEventListener('keypress', keyPressHandler)
 
-  var fasterKeySelect = document.getElementById('fasterKeyInput')
-  var slowerKeySelect = document.getElementById('slowerKeyInput')
-  var resetKeySelect = document.getElementById('resetKeyInput')
+  KEYS.forEach(function (k) {
+    document.getElementById(k + 'KeyInput').addEventListener('keydown', keyCaptureHandler)
+  })
 
   fetch('keycodedict.json')
     .then((response) => {
       return response.json()
     })
     .then((keyDict) => {
-      fasterKeySelect.innerHTML = ''
-      slowerKeySelect.innerHTML = ''
-      resetKeySelect.innerHTML = ''
-
       keyDict.keycodedict.forEach(function (element) {
-        fasterKeySelect.append(new Option(element.input, element.keycode))
-        slowerKeySelect.append(new Option(element.input, element.keycode))
-        resetKeySelect.append(new Option(element.input, element.keycode))
+        keyNames[element.keycode] = element.input
       })
-
-      loadFromStorage()
     })
     .catch((err) => {
       console.error(err)
     })
+    .then(loadFromStorage)
 }
 
 document.addEventListener('DOMContentLoaded', handleDOMContentLoaded)

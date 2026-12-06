@@ -1,4 +1,4 @@
-browser.runtime.sendMessage({}, function (o) {
+;(function () {
   /**
    * Enum string values.
    * @enum {string}
@@ -20,7 +20,11 @@ browser.runtime.sendMessage({}, function (o) {
       allowMouseWheel: true,
       mouseInvert: false,
       rememberSpeed: false,
+      channelSpeed: true,
+      pitchFollowsSlow: true,
     },
+    // Channel id -> speed (x100), kept on this computer (storage.local).
+    channelSpeeds: {},
   }
 
   browser.storage.sync.get(state.settings).then(function (storage) {
@@ -33,17 +37,59 @@ browser.runtime.sendMessage({}, function (o) {
     state.settings.allowMouseWheel = Boolean(storage.allowMouseWheel)
     state.settings.mouseInvert = Boolean(storage.mouseInvert)
     state.settings.rememberSpeed = Boolean(storage.rememberSpeed)
+    state.settings.channelSpeed = Boolean(storage.channelSpeed)
+    state.settings.pitchFollowsSlow = Boolean(storage.pitchFollowsSlow)
+    // A touch screen (a phone, a tablet) has no hover: the panel stays shown, with bigger buttons (data-touch).
+    state.touch = window.matchMedia('(pointer: coarse)').matches
+    if (state.touch && state.settings.displayOption == 'FadeInFadeOut') {
+      state.settings.displayOption = 'Always'
+    }
     state.keys = {
       faster: keySet(state.settings.fasterKeyCode),
       slower: keySet(state.settings.slowerKeyCode),
       reset: keySet(state.settings.resetKeyCode),
     }
+    return state.settings.channelSpeed ? browser.storage.local.get({ channelSpeeds: {} }) : null
+  }).then(function (local) {
+    if (local) state.channelSpeeds = local.channelSpeeds
     if (document.readyState === 'complete') {
       refreshFn()
     } else {
       window.addEventListener('load', refreshFn, { once: true })
     }
   })
+
+  // The channel of the video a player plays, from YouTube's own player (its page object, which Firefox lets a
+  // content script reach through wrappedJSObject); null when it is not a YouTube player or has no video yet.
+  function channelOf(video) {
+    try {
+      var player = video.closest('.html5-video-player')
+      var page = player && player.wrappedJSObject
+      var response = page && typeof page.getPlayerResponse === 'function' && page.getPlayerResponse()
+      return (response && response.videoDetails && response.videoDetails.channelId) || null
+    } catch (e) {
+      return null
+    }
+  }
+
+  // A video of another channel starts: its speed, if one was set for it, or 1x.
+  function useChannelSpeed(video) {
+    var channel = channelOf(video)
+    if (!channel || channel === state.channel) return
+    state.channel = channel
+    var saved = state.channelSpeeds[channel]
+    if (saved) {
+      setStateSpeed(saved)
+    } else if (!state.settings.rememberSpeed) {
+      setStateSpeed(100)
+    }
+  }
+
+  // Below 1x the browser keeps the voice's pitch by stretching the sound, which sounds metallic at low speeds; with
+  // the setting on, the pitch goes down with the speed instead, as on a tape.
+  function setPitch(video) {
+    video.preservesPitch = !(state.settings.pitchFollowsSlow && video.playbackRate < 1)
+  }
 
   // '107,187,61' -> { 107: true, 187: true, 61: true }: a key press is one lookup.
   function keySet(codes) {
@@ -78,11 +124,15 @@ browser.runtime.sendMessage({}, function (o) {
         if (!state.settings.rememberSpeed) {
           setStateSpeed(100)
         }
+        // A video already playing when the page loaded has had its play event.
+        if (state.settings.channelSpeed) useChannelSpeed(videoElem)
 
         this.initializeControls()
 
+        // Loading the next video puts the rate back to 1x without a ratechange: the pitch is set here too.
         videoElem.addEventListener('play', function () {
           videoElem.playbackRate = getPlaybackReadySpeed()
+          setPitch(videoElem)
         })
 
         videoElem.addEventListener(
@@ -91,6 +141,7 @@ browser.runtime.sendMessage({}, function (o) {
             if (videoElem.readyState === 0) {
               return
             }
+            setPitch(videoElem)
             var currentSpeed = this.getVideoSpeed()
             setStateSpeed(currentSpeed)
             this.speedIndicator.textContent = (currentSpeed / 100).toFixed(2)
@@ -116,6 +167,7 @@ browser.runtime.sendMessage({}, function (o) {
         box.setAttribute('id', 'PlayBackRatePanel')
         box.className = 'PlayBackRatePanel'
         box.dataset.mode = state.settings.displayOption
+        if (state.touch) box.dataset.touch = ''
 
         var btnRateView = document.createElement('button')
         btnRateView.setAttribute('id', 'PlayBackRate')
@@ -216,6 +268,7 @@ browser.runtime.sendMessage({}, function (o) {
 
       function changeVideoSpeed(videoElem, speed) {
         videoElem.playbackRate = speed / 100
+        setPitch(videoElem)
       }
 
       /**
@@ -244,6 +297,14 @@ browser.runtime.sendMessage({}, function (o) {
 
         // Kept at once, so quick presses add up even before a video reports its new rate.
         setStateSpeed(newSpeed)
+        if (state.settings.channelSpeed && state.channel) {
+          if (newSpeed === 100) {
+            delete state.channelSpeeds[state.channel]
+          } else {
+            state.channelSpeeds[state.channel] = newSpeed
+          }
+          browser.storage.local.set({ channelSpeeds: state.channelSpeeds })
+        }
 
         var videoElems = document.getElementsByTagName('video')
 
@@ -292,6 +353,8 @@ browser.runtime.sendMessage({}, function (o) {
       function handleMediaStart(e) {
         var video = e.target
         if (video.nodeName !== 'VIDEO') return
+        // Before the video's own play listener sets the rate.
+        if (e.type === 'play' && state.settings.channelSpeed) useChannelSpeed(video)
         if (!video._ysc) {
           new state.videoController(video)
         } else if (!video._ysc.panel.isConnected) {
@@ -358,6 +421,4 @@ browser.runtime.sendMessage({}, function (o) {
       }
     }
   }
-})
-
-browser.runtime.sendMessage('show_page_action')
+})()

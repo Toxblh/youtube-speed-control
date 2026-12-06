@@ -7,6 +7,7 @@
   top: 2px;
   display: inline;
   height: 24px;
+  transition: opacity 0.2s, visibility 0.2s;
 }
 
 .PlayBackRatePanelFullScreen {
@@ -18,6 +19,14 @@
   top: 2px;
   display: inline;
   height: 24px;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+
+/* "Hide/Show": the panel hides with YouTube's own controls (the player's ytp-autohide, a few seconds without the
+   mouse moving, in fullscreen too). A speed change shows it for a moment (data-flash). */
+.ytp-autohide [data-mode='FadeInFadeOut']:not([data-flash]) {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .ytdMiniplayerComponentHost .PlayBackRatePanel {
@@ -26,7 +35,8 @@
 }
 
 .ysc-btn {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffffff;
   height: 100%;
   text-decoration: none;
   font-size: 12px;
@@ -56,7 +66,7 @@
 }
 
 .ysc-btn:hover {
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.8);
   text-decoration: none;
 }
 
@@ -66,19 +76,20 @@
 
 #SpeedDown {
   float: right;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(0, 0, 0, 0.5);
   padding: 0 10px;
 }
 
 #SpeedUp {
   float: right;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(0, 0, 0, 0.5);
   padding: 0 10px;
 }
 
 #PlayBackRate {
   float: right;
   color: #ffffff;
+  text-shadow: 0 0 2px #000000;
   vertical-align: middle;
   text-align: center;
   width: 40px;
@@ -88,4 +99,9 @@
   border-bottom: thin solid rgba(255, 255, 255, 0.5);
   border-top: thin solid rgba(255, 255, 255, 0.5);
   padding: 0px;
+}
+
+#SpeedDown:hover,
+#SpeedUp:hover {
+  background: rgba(0, 0, 0, 0.8);
 }

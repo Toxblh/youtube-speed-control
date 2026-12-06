@@ -115,6 +115,7 @@ browser.runtime.sendMessage({}, function (o) {
         var box = document.createElement('div')
         box.setAttribute('id', 'PlayBackRatePanel')
         box.className = 'PlayBackRatePanel'
+        box.dataset.mode = state.settings.displayOption
 
         var btnRateView = document.createElement('button')
         btnRateView.setAttribute('id', 'PlayBackRate')
@@ -254,14 +255,20 @@ browser.runtime.sendMessage({}, function (o) {
 
         var box = document.getElementById('PlayBackRatePanel')
         if (!box) return
-        var savedStyleDisplay = box.style.display
-        if (savedStyleDisplay === 'none') {
+        // Shown for a moment, also while it is hidden with YouTube's controls (inject.css, data-flash).
+        if (box.style.display === 'none') {
           box.style.display = 'inline'
-
-          setTimeout(function () {
-            box.style.display = savedStyleDisplay
-          }, 300)
+          state.flashHides = true
         }
+        box.dataset.flash = ''
+        clearTimeout(state.flashTimer)
+        state.flashTimer = setTimeout(function () {
+          delete box.dataset.flash
+          if (state.flashHides) {
+            box.style.display = 'none'
+            state.flashHides = false
+          }
+        }, 600)
       }
 
       function handleWheel(e) {

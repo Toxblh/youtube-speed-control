@@ -105,3 +105,23 @@
 #SpeedUp:hover {
   background: rgba(0, 0, 0, 0.8);
 }
+
+/* A touch screen: bigger buttons for a finger. */
+.PlayBackRatePanel[data-touch],
+.PlayBackRatePanelFullScreen[data-touch] {
+  height: 36px;
+}
+
+[data-touch] .ysc-btn {
+  font-size: 16px;
+}
+
+[data-touch] #SpeedDown,
+[data-touch] #SpeedUp {
+  padding: 0 16px;
+}
+
+[data-touch] #PlayBackRate {
+  width: 56px;
+  line-height: 32px;
+}

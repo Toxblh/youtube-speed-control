@@ -36,7 +36,6 @@
             one. If you feel it's not working for embeded player, it may be that you
             haven't focused the embeded player.
           </p>
-          <p><img src="YPSCIconIndicator.jpg" /></p>
         </div>
       </div>
 
@@ -51,16 +50,16 @@
           <div class="row">
             <div>
               <div class="row">
-                Decrease speed
-                <select id="slowerKeyInput"></select>
+                Decrease speed (click, then press the key)
+                <input id="slowerKeyInput" class="key" type="text" readonly />
               </div>
               <div class="row">
-                Increase speed
-                <select id="fasterKeyInput"></select>
+                Increase speed (click, then press the key)
+                <input id="fasterKeyInput" class="key" type="text" readonly />
               </div>
               <div class="row">
-                Reset speed
-                <select id="resetKeyInput"></select>
+                Reset speed (click, then press the key)
+                <input id="resetKeyInput" class="key" type="text" readonly />
               </div>
               <div class="row">
                 Speed Change Step
@@ -77,6 +76,15 @@
               <div class="row">
                 <input id="rememberSpeed" type="checkbox" />
                 Remember Playback Speed For All Videos
+              </div>
+              <div class="row">
+                <input id="channelSpeed" type="checkbox" />
+                Remember the speed for each channel
+              </div>
+              <div class="row">
+                <input id="pitchFollowsSlow" type="checkbox" />
+                Below 1x, let the voice go lower with the speed (as on a tape) instead of keeping its pitch, which
+                sounds metallic at low speeds
               </div>
               <br />
               <div class="row">
@@ -140,6 +148,20 @@
 
         <div class="content">
           <div>
+            <h3>Version 1.3.0</h3>
+            <ul>
+              <li>Remembers the speed for each channel (on by default; Settings).</li>
+              <li>Below 1x the voice goes lower with the speed, as on a tape, instead of sounding metallic (Settings).</li>
+              <li>Any key for faster, slower and reset: click the field and press it, on any keyboard layout.</li>
+              <li>The button is in the browser's extensions menu instead of the address bar; it opens these settings.</li>
+              <li>The panel hides with YouTube's own controls, in fullscreen too, and reads over a light picture.</li>
+              <li>Touch screens: the panel is always shown, with bigger buttons, and works on m.youtube.com.</li>
+            </ul>
+            <h3>Version 1.2.0</h3>
+            <ul>
+              <li>Works again after Firefox 138: the panel and keys for a video opened from YouTube's home or search.</li>
+              <li>+ and - no longer also resize the captions; typing in a comment and the browser's zoom are left alone.</li>
+            </ul>
             <h3>Version 1.1.3</h3>
             <ul>
               <li>
